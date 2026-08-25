@@ -43,8 +43,8 @@ export default function App() {
   const startResume = () => {
     if (!resume) return;
     try {
-      const w = resume.cfg.w ?? resume.cfg.size;
-      const h = resume.cfg.h ?? resume.cfg.size;
+      const w = resume.gw ?? resume.cfg.size;
+      const h = resume.gh ?? resume.cfg.size;
       const prepared: PreparedArt = {
         cfg: resume.cfg,
         palette: resume.palette,

@@ -41,6 +41,9 @@ export interface SaveData {
   score: number;
   elapsed: number;
   ts: number;
+  /** grid dimensions (uploads keep aspect ratio; absent in legacy square saves) */
+  gw?: number;
+  gh?: number;
 }
 
 export function packRGB(r: number, g: number, b: number): number {

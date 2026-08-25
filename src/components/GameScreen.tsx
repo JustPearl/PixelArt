@@ -681,6 +681,8 @@ class LoomEngine {
       score: this.score,
       elapsed: this.elapsed(),
       ts: Date.now(),
+      gw: this.W,
+      gh: this.H,
     });
     this.saveDirty = false;
     this.lastSave = performance.now();
@@ -849,8 +851,9 @@ class LoomEngine {
       ctx.stroke();
     }
 
-    // color letter/number badges on painted cells when zoomed in
-    if (v.s >= 18) {
+    // color letter/number badges on painted cells — fade in as you zoom
+    if (v.s >= 12) {
+      ctx.globalAlpha = Math.min(1, (v.s - 12) / 6);
       const fsPx = Math.max(9, Math.round(v.s * 0.42));
       const fs = fsPx / v.s;
       ctx.font = `700 ${fs}px "Silkscreen", ui-monospace, monospace`;
@@ -868,6 +871,7 @@ class LoomEngine {
           ctx.fillText(colorLabel(c), x + 0.5, y + 0.54);
         }
       }
+      ctx.globalAlpha = 1;
     }
 
     // particles (screen space)

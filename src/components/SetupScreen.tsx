@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BUILTIN_ARTS, prepareSource } from "../game/art";
+import { BUILTIN_ARTS, prepareSource, sourceDims } from "../game/art";
 import { buildTargets, quantizePalette, sortPaletteForDisplay } from "../game/quantize";
 import { decodeBytes, decodePaint, loadSettings, saveSettings } from "../game/save";
 import { sfx } from "../game/audio";
@@ -48,11 +48,18 @@ export default function SetupScreen({ resume, onStart, onResume, onDiscardResume
   const [generating, setGenerating] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // actual grid dimensions at the chosen size — uploads keep their aspect ratio
+  const gridDims = useMemo(() => {
+    const img = kind === "upload" ? uploadImgRef.current : null;
+    const d = sourceDims(img ? { uploadImage: img } : { builtinId: kind }, size);
+    return d;
+  }, [kind, uploadUrl, size]);
+
   const resumePct = useMemo(() => {
     if (!resume) return 0;
     try {
-      const w = resume.cfg.w ?? resume.cfg.size;
-      const h = resume.cfg.h ?? resume.cfg.size;
+      const w = resume.gw ?? resume.cfg.size;
+      const h = resume.gh ?? resume.cfg.size;
       const len = w * h;
       const paint = decodePaint(resume.paintB64, len);
       const targets = decodeBytes(resume.targetsB64);
@@ -79,7 +86,9 @@ export default function SetupScreen({ resume, onStart, onResume, onDiscardResume
         );
         const pal = sortPaletteForDisplay(quantizePalette(src, colors));
         const targets = buildTargets(src, pal, dither);
-        const img = new ImageData(PREVIEW_RES, PREVIEW_RES);
+        const pw = src.width;
+        const ph = src.height;
+        const img = new ImageData(pw, ph);
         for (let i = 0; i < targets.length; i++) {
           const p = pal[targets[i]];
           const o = i * 4;
@@ -90,14 +99,20 @@ export default function SetupScreen({ resume, onStart, onResume, onDiscardResume
         }
         if (!alive) return;
         const pc = document.createElement("canvas");
-        pc.width = pc.height = PREVIEW_RES;
+        pc.width = pw;
+        pc.height = ph;
         pc.getContext("2d")!.putImageData(img, 0, 0);
         const c = previewRef.current;
         if (c) {
           const ctx = c.getContext("2d")!;
           ctx.imageSmoothingEnabled = false;
           ctx.clearRect(0, 0, c.width, c.height);
-          ctx.drawImage(pc, 0, 0, c.width, c.height);
+          // contain-fit at true aspect ratio with a little padding
+          const pad = 10;
+          const sc = Math.min((c.width - pad * 2) / pw, (c.height - pad * 2) / ph);
+          const dw = pw * sc;
+          const dh = ph * sc;
+          ctx.drawImage(pc, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
         }
         setSwatches(pal.map(cssColor));
       } finally {
@@ -305,8 +320,8 @@ export default function SetupScreen({ resume, onStart, onResume, onDiscardResume
           {/* resolution */}
           <SettingRow
             label="GRID SIZE"
-            value={`${size} × ${size}`}
-            hint={`${fmtInt(size * size)} dots`}
+            value={`${gridDims.w} × ${gridDims.h}`}
+            hint={`${fmtInt(gridDims.w * gridDims.h)} dots${gridDims.w !== gridDims.h ? " · keeps photo ratio" : ""}`}
           >
             <input
               type="range" min={96} max={480} step={16} value={size}
@@ -402,11 +417,12 @@ function ResumeThumb({ save }: { save: SaveData }) {
     const c = ref.current;
     if (!c) return;
     try {
-      const n = save.cfg.size;
-      const paint = decodePaint(save.paintB64, n * n);
+      const w = save.gw ?? save.cfg.size;
+      const h = save.gh ?? save.cfg.size;
+      const paint = decodePaint(save.paintB64, w * h);
       const targets = decodeBytes(save.targetsB64);
-      const img = new ImageData(n, n);
-      for (let i = 0; i < n * n; i++) {
+      const img = new ImageData(w, h);
+      for (let i = 0; i < w * h; i++) {
         const p = save.palette[paint[i] !== -1 ? paint[i] : targets[i]];
         const o = i * 4;
         img.data[o] = (p >> 16) & 255;
@@ -415,15 +431,19 @@ function ResumeThumb({ save }: { save: SaveData }) {
         img.data[o + 3] = 255;
       }
       const tmp = document.createElement("canvas");
-      tmp.width = tmp.height = n;
+      tmp.width = w;
+      tmp.height = h;
       tmp.getContext("2d")!.putImageData(img, 0, 0);
       const ctx = c.getContext("2d")!;
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(tmp, 0, 0, c.width, c.height);
+      ctx.clearRect(0, 0, c.width, c.height);
+      const sc = Math.min(c.width / w, c.height / h);
+      const dw = w * sc;
+      const dh = h * sc;
+      ctx.drawImage(tmp, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
     } catch {
       /* ignore */
     }
   }, [save]);
-  const n = Math.min(save.cfg.size, 128);
-  return <canvas ref={ref} width={n} height={n} className="h-full w-full" />;
+  return <canvas ref={ref} width={112} height={112} className="h-full w-full" />;
 }
