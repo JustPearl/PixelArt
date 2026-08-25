@@ -43,14 +43,17 @@ export default function App() {
   const startResume = () => {
     if (!resume) return;
     try {
-      const n = resume.cfg.size * resume.cfg.size;
+      const w = resume.cfg.w ?? resume.cfg.size;
+      const h = resume.cfg.h ?? resume.cfg.size;
       const prepared: PreparedArt = {
         cfg: resume.cfg,
         palette: resume.palette,
         targets: decodeBytes(resume.targetsB64),
+        w,
+        h,
       };
       const payload: ResumePayload = {
-        paint: decodePaint(resume.paintB64, n),
+        paint: decodePaint(resume.paintB64, w * h),
         score: resume.score,
         elapsed: resume.elapsed,
       };

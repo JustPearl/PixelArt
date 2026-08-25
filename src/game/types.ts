@@ -4,7 +4,7 @@ export interface GameConfig {
   /** art id from the built-in gallery, or "upload" */
   kind: string;
   name: string;
-  /** square grid size (W = H), 96..480 */
+  /** longest grid side in cells, 96..480 */
   size: number;
   /** palette size, 4..64 */
   colors: number;
@@ -13,6 +13,10 @@ export interface GameConfig {
   sharp: number;
   /** dataURL of uploaded image when kind === "upload" */
   uploadDataUrl?: string;
+  /** actual grid width in cells (set once prepared; defaults to size) */
+  w?: number;
+  /** actual grid height in cells */
+  h?: number;
 }
 
 /** Fully prepared artwork: palette + per-pixel target index */
@@ -20,8 +24,12 @@ export interface PreparedArt {
   cfg: GameConfig;
   /** packed 0xRRGGBB entries, sorted for display */
   palette: number[];
-  /** target palette index per pixel, length size*size */
+  /** target palette index per pixel, length w*h */
   targets: Uint8Array;
+  /** grid width in cells */
+  w: number;
+  /** grid height in cells */
+  h: number;
 }
 
 export interface SaveData {
@@ -47,4 +55,17 @@ export function cssColor(packed: number): string {
 }
 export function fmtInt(n: number): string {
   return n.toLocaleString("en-US");
+}
+
+/** Color badge: A…Z for the first 26 colors, then numbers 27…64 */
+export function colorLabel(i: number): string {
+  return i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
+}
+
+/** Readable ink for text drawn on top of a packed 0xRRGGBB color. */
+export function swatchInk(packed: number): string {
+  const [r, g, b] = unpackRGB(packed);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150
+    ? "rgba(9,16,25,0.66)"
+    : "rgba(244,251,253,0.9)";
 }

@@ -457,11 +457,32 @@ export const BUILTIN_ARTS: BuiltinArt[] = [
 ];
 
 function mkCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  return mkCanvasWH(size, size);
+}
+
+function mkCanvasWH(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement("canvas");
-  c.width = size;
-  c.height = size;
+  c.width = w;
+  c.height = h;
   const ctx = c.getContext("2d", { willReadFrequently: true })!;
   return [c, ctx];
+}
+
+function clampDim(v: number): number {
+  return Math.max(32, Math.min(4096, v));
+}
+
+/** Grid dimensions for a given source — uploads keep their aspect ratio. */
+export function sourceDims(
+  opts: { builtinId?: string; uploadImage?: HTMLImageElement },
+  maxSize: number,
+): { w: number; h: number } {
+  if (opts.uploadImage) {
+    const ratio = opts.uploadImage.naturalWidth / opts.uploadImage.naturalHeight;
+    if (ratio >= 1) return { w: maxSize, h: clampDim(Math.round(maxSize / ratio)) };
+    return { w: clampDim(Math.round(maxSize * ratio)), h: maxSize };
+  }
+  return { w: maxSize, h: maxSize };
 }
 
 /** Render a built-in art at any size (nearest-neighbor upscale of the 64×64 original). */
@@ -476,7 +497,8 @@ export function renderArt(artId: string, size: number): HTMLCanvasElement {
 }
 
 /**
- * Build the target-resolution source canvas.
+ * Build the target-resolution source canvas, preserving the image aspect ratio
+ * (longest side = `size` cells; built-in arts stay square).
  * sharp=0 → smooth/painterly, sharp=1 → crisp pixel blocks (blended in between).
  */
 export function prepareSource(
@@ -484,35 +506,23 @@ export function prepareSource(
   size: number,
   sharp: number,
 ): HTMLCanvasElement {
-  const [out, octx] = mkCanvas(size);
-  const [smooth, sctx] = mkCanvas(size);
-  if (opts.builtinId) {
-    const native = renderNative(opts.builtinId);
-    sctx.imageSmoothingEnabled = true;
-    sctx.imageSmoothingQuality = "high";
-    sctx.drawImage(native, 0, 0, size, size);
-  } else if (opts.uploadImage) {
-    const img = opts.uploadImage;
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    const sx = (img.naturalWidth - side) / 2;
-    const sy = (img.naturalHeight - side) / 2;
-    sctx.imageSmoothingEnabled = true;
-    sctx.imageSmoothingQuality = "high";
-    sctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-  }
+  const { w, h } = sourceDims(opts, size);
+  const [out, octx] = mkCanvasWH(w, h);
+  const [smooth, sctx] = mkCanvasWH(w, h);
+  const drawFull = (ctx: CanvasRenderingContext2D, smoothIt: boolean) => {
+    ctx.imageSmoothingEnabled = smoothIt;
+    if (smoothIt) ctx.imageSmoothingQuality = "high";
+    if (opts.builtinId) {
+      ctx.drawImage(renderNative(opts.builtinId), 0, 0, w, h);
+    } else if (opts.uploadImage) {
+      ctx.drawImage(opts.uploadImage, 0, 0, w, h);
+    }
+  };
+  drawFull(sctx, true);
   octx.drawImage(smooth, 0, 0);
   if (sharp > 0.01) {
-    const [crisp, cctx] = mkCanvas(size);
-    cctx.imageSmoothingEnabled = false;
-    if (opts.builtinId) {
-      cctx.drawImage(renderNative(opts.builtinId), 0, 0, size, size);
-    } else if (opts.uploadImage) {
-      const img = opts.uploadImage;
-      const side = Math.min(img.naturalWidth, img.naturalHeight);
-      const sx = (img.naturalWidth - side) / 2;
-      const sy = (img.naturalHeight - side) / 2;
-      cctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-    }
+    const [crisp, cctx] = mkCanvasWH(w, h);
+    drawFull(cctx, false);
     octx.globalAlpha = Math.pow(sharp, 1.35);
     octx.drawImage(crisp, 0, 0);
     octx.globalAlpha = 1;

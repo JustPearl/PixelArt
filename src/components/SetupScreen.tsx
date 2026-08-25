@@ -51,7 +51,9 @@ export default function SetupScreen({ resume, onStart, onResume, onDiscardResume
   const resumePct = useMemo(() => {
     if (!resume) return 0;
     try {
-      const len = resume.cfg.size * resume.cfg.size;
+      const w = resume.cfg.w ?? resume.cfg.size;
+      const h = resume.cfg.h ?? resume.cfg.size;
+      const len = w * h;
       const paint = decodePaint(resume.paintB64, len);
       const targets = decodeBytes(resume.targetsB64);
       let ok = 0;

@@ -4,7 +4,7 @@ import { prepareSource } from "../game/art";
 import { buildTargets, countTargets, quantizePalette, sortPaletteForDisplay } from "../game/quantize";
 import { clearSave, encodeBytes, encodePaint, saveToDisk } from "../game/save";
 import type { GameConfig, PreparedArt } from "../game/types";
-import { cssColor, fmtInt, unpackRGB } from "../game/types";
+import { colorLabel, cssColor, fmtInt, swatchInk, unpackRGB } from "../game/types";
 import {
   IconBack, IconBrush, IconCheck, IconDownload, IconEraser, IconEye, IconFit,
   IconGrid, IconMinus, IconMove, IconMute, IconPlus, IconReplay, IconSound,
@@ -51,8 +51,10 @@ interface UndoStroke {
 const RUSH_AT = 20;
 
 class LoomEngine {
-  W: number; total: number;
+  W: number; H: number; total: number;
   palette: number[];
+  /** readable ink per palette color, for the on-canvas letter badges */
+  labelInk: string[] = [];
   targets: Uint8Array;
   paint: Int16Array;
   remaining: Int32Array;
@@ -115,14 +117,16 @@ class LoomEngine {
     this.ctx = canvas.getContext("2d")!;
     this.cfg = cfg;
     this.cb = cb;
-    this.W = cfg.size;
-    this.total = this.W * this.W;
+    this.W = art.w;
+    this.H = art.h;
+    this.total = this.W * this.H;
     this.palette = art.palette;
     this.targets = art.targets;
     this.paint = resume ? resume.paint.slice() : new Int16Array(this.total).fill(-1);
     this.score = resume?.score ?? 0;
     this.elapsedBase = resume?.elapsed ?? 0;
     this.targetsB64 = encodeBytes(this.targets);
+    this.labelInk = this.palette.map((p) => swatchInk(p));
 
     const n = this.palette.length;
     this.remaining = countTargets(this.targets, n);
@@ -141,8 +145,9 @@ class LoomEngine {
 
     // base canvas (full-color target)
     this.baseCanvas = document.createElement("canvas");
-    this.baseCanvas.width = this.baseCanvas.height = this.W;
-    const bimg = new ImageData(this.W, this.W);
+    this.baseCanvas.width = this.W;
+    this.baseCanvas.height = this.H;
+    const bimg = new ImageData(this.W, this.H);
     for (let i = 0; i < this.total; i++) {
       const [r, g, b] = unpackRGB(this.palette[this.targets[i]]);
       const o = i * 4;
@@ -152,8 +157,9 @@ class LoomEngine {
 
     // paint layer
     this.paintCanvas = document.createElement("canvas");
-    this.paintCanvas.width = this.paintCanvas.height = this.W;
-    this.paintImg = new ImageData(this.W, this.W);
+    this.paintCanvas.width = this.W;
+    this.paintCanvas.height = this.H;
+    this.paintImg = new ImageData(this.W, this.H);
     for (let i = 0; i < this.total; i++) {
       const p = this.paint[i];
       if (p !== -1) {
@@ -166,8 +172,9 @@ class LoomEngine {
 
     // error layer
     this.errorCanvas = document.createElement("canvas");
-    this.errorCanvas.width = this.errorCanvas.height = this.W;
-    this.errorImg = new ImageData(this.W, this.W);
+    this.errorCanvas.width = this.W;
+    this.errorCanvas.height = this.H;
+    this.errorImg = new ImageData(this.W, this.H);
   }
 
   elapsed() {
@@ -231,11 +238,11 @@ class LoomEngine {
   }
 
   fit() {
-    const s = Math.min(this.cw / this.W, this.ch / this.W) * 0.94;
+    const s = Math.min(this.cw / this.W, this.ch / this.H) * 0.94;
     this.view.s = s;
     this.fitS = s;
     this.view.ox = (this.cw - this.W * s) / 2;
-    this.view.oy = (this.ch - this.W * s) / 2;
+    this.view.oy = (this.ch - this.H * s) / 2;
     this.viewDirty = true;
   }
 
@@ -268,7 +275,7 @@ class LoomEngine {
   private cellAt(x: number, y: number): number {
     const px = Math.floor((x - this.view.ox) / this.view.s);
     const py = Math.floor((y - this.view.oy) / this.view.s);
-    if (px < 0 || py < 0 || px >= this.W || py >= this.W) return -1;
+    if (px < 0 || py < 0 || px >= this.W || py >= this.H) return -1;
     return py * this.W + px;
   }
 
@@ -584,7 +591,7 @@ class LoomEngine {
       const x = i % this.W, y = Math.floor(i / this.W);
       const nb = [
         x > 0 ? i - 1 : -1, x < this.W - 1 ? i + 1 : -1,
-        y > 0 ? i - this.W : -1, y < this.W - 1 ? i + this.W : -1,
+        y > 0 ? i - this.W : -1, y < this.H - 1 ? i + this.W : -1,
       ];
       for (const j of nb) {
         if (j !== -1 && !seen.has(j) && this.targets[j] === c) {
@@ -689,9 +696,10 @@ class LoomEngine {
   }
 
   exportPNG(): string {
-    const ss = Math.max(1, Math.min(12, Math.floor(1600 / this.W)));
+    const ss = Math.max(1, Math.min(12, Math.floor(1600 / Math.max(this.W, this.H))));
     const c = document.createElement("canvas");
-    c.width = c.height = this.W * ss;
+    c.width = this.W * ss;
+    c.height = this.H * ss;
     const ctx = c.getContext("2d")!;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.baseCanvas, 0, 0, c.width, c.height);
@@ -814,7 +822,7 @@ class LoomEngine {
     // frame around the canvas
     ctx.fillStyle = "rgba(36,70,95,0.55)";
     const pad = 1.5 / v.s;
-    ctx.fillRect(-pad, -pad, this.W + pad * 2, this.W + pad * 2);
+    ctx.fillRect(-pad, -pad, this.W + pad * 2, this.H + pad * 2);
 
     ctx.globalAlpha = this.ghost ? 0.55 : 0.24;
     ctx.drawImage(this.baseCanvas, 0, 0);
@@ -833,10 +841,33 @@ class LoomEngine {
       ctx.lineWidth = 1 / v.s;
       ctx.beginPath();
       for (let i = 0; i <= this.W; i++) {
-        ctx.moveTo(i, 0); ctx.lineTo(i, this.W);
+        ctx.moveTo(i, 0); ctx.lineTo(i, this.H);
+      }
+      for (let i = 0; i <= this.H; i++) {
         ctx.moveTo(0, i); ctx.lineTo(this.W, i);
       }
       ctx.stroke();
+    }
+
+    // color letter/number badges on painted cells when zoomed in
+    if (v.s >= 18) {
+      const fsPx = Math.max(9, Math.round(v.s * 0.42));
+      const fs = fsPx / v.s;
+      ctx.font = `700 ${fs}px "Silkscreen", ui-monospace, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const gx0 = Math.max(0, Math.floor(-v.ox / v.s));
+      const gy0 = Math.max(0, Math.floor(-v.oy / v.s));
+      const gx1 = Math.min(this.W - 1, Math.ceil((this.cw - v.ox) / v.s));
+      const gy1 = Math.min(this.H - 1, Math.ceil((this.ch - v.oy) / v.s));
+      for (let y = gy0; y <= gy1; y++) {
+        for (let x = gx0; x <= gx1; x++) {
+          const c = this.paint[y * this.W + x];
+          if (c === -1) continue;
+          ctx.fillStyle = this.labelInk[c];
+          ctx.fillText(colorLabel(c), x + 0.5, y + 0.54);
+        }
+      }
     }
 
     // particles (screen space)
@@ -917,9 +948,9 @@ export default function GameScreen({ cfg, prepared, resume, onExit }: Props) {
         }
         const pal = sortPaletteForDisplay(quantizePalette(src, cfg.colors));
         const targets = buildTargets(src, pal, cfg.dither);
-        art = { cfg, palette: pal, targets };
+        art = { cfg, palette: pal, targets, w: src.width, h: src.height };
       }
-      if (cancelled) return;
+      if (cancelled || !art) return;
       const eng = new LoomEngine(canvasRef.current!, cfg, art, resume, {
         bump,
         setSelected: selectColor,
@@ -1200,11 +1231,21 @@ export default function GameScreen({ cfg, prepared, resume, onExit }: Props) {
                     : "border-ink-950 shadow-[0_3px_0_rgba(7,16,25,0.9)]"
                 }`}
                 style={{ background: cssColor(p), opacity: done && !isSel ? 0.45 : 1 }}
-                aria-label={`Color ${i + 1}`}
+                aria-label={`Color ${colorLabel(i)}`}
               >
                 {isSel && (
                   <span className="absolute -top-2 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-l-2 border-t-2 border-foam bg-ink-900" />
                 )}
+                {/* letter/number badge, matching the on-canvas labels */}
+                <span
+                  className="absolute left-0.5 top-0.5 font-display text-[9px] leading-none"
+                  style={{
+                    color: swatchInk(p),
+                    textShadow: `0 1px 0 ${swatchInk(p) === "rgba(9,16,25,0.66)" ? "rgba(244,251,253,0.5)" : "rgba(9,16,25,0.45)"}`,
+                  }}
+                >
+                  {colorLabel(i)}
+                </span>
                 {done ? (
                   <span className="flex h-4 w-4 items-center justify-center rounded-sm bg-ink-950/80 text-aqua">
                     <IconCheck className="h-3 w-3" />
