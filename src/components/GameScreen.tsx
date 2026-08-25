@@ -796,7 +796,11 @@ class LoomEngine {
 
   private draw(t: number) {
     const { ctx, dpr } = this;
-    const needScene = this.viewDirty || this.paintDirty || this.particles.length > 0;
+    const needScene =
+      this.viewDirty ||
+      this.paintDirty ||
+      this.particles.length > 0 ||
+      (this.showErrors && this.errorSet.size > 0);
     if (!needScene) return;
 
     if (this.paintDirty) {
@@ -845,9 +849,40 @@ class LoomEngine {
     ctx.drawImage(this.paintCanvas, 0, 0);
 
     if (this.showErrors && this.errorSet.size > 0) {
-      ctx.globalAlpha = 0.45 + 0.3 * Math.sin(t * 0.008);
+      const pulse = 0.5 + 0.28 * Math.sin(t * 0.009);
+      // red tint layer — visible even when fully zoomed out
+      ctx.globalAlpha = pulse * 0.75;
       ctx.drawImage(this.errorCanvas, 0, 0);
       ctx.globalAlpha = 1;
+
+      // crisp per-cell outline + X when cells are big enough to read
+      if (v.s >= 5) {
+        const gx0 = Math.max(0, Math.floor(-v.ox / v.s));
+        const gy0 = Math.max(0, Math.floor(-v.oy / v.s));
+        const gx1 = Math.min(this.W - 1, Math.ceil((this.cw - v.ox) / v.s));
+        const gy1 = Math.min(this.H - 1, Math.ceil((this.ch - v.oy) / v.s));
+        const drawPass = (style: string, lw: number) => {
+          ctx.strokeStyle = style;
+          ctx.lineWidth = lw / v.s;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          for (const i of this.errorSet) {
+            const x = i % this.W;
+            const y = (i / this.W) | 0;
+            if (x < gx0 || x > gx1 || y < gy0 || y > gy1) continue;
+            ctx.rect(x + 0.07, y + 0.07, 0.86, 0.86);
+            ctx.moveTo(x + 0.3, y + 0.3);
+            ctx.lineTo(x + 0.7, y + 0.7);
+            ctx.moveTo(x + 0.7, y + 0.3);
+            ctx.lineTo(x + 0.3, y + 0.7);
+          }
+          ctx.stroke();
+        };
+        ctx.globalAlpha = Math.min(1, pulse + 0.25);
+        drawPass("rgba(7,16,25,0.6)", 3.4); // dark halo for contrast on any color
+        drawPass("rgba(255,92,74,1)", 1.9); // hot red mark
+        ctx.globalAlpha = 1;
+      }
     }
 
     // grid
@@ -864,8 +899,9 @@ class LoomEngine {
       ctx.stroke();
     }
 
-    // guide badges: each UNPAINTED pixel shows the letter of the color it needs.
-    // Fades in as you zoom; the badge vanishes the moment the pixel is painted.
+    // guide badges: each pixel that still needs work (unpainted, or painted with
+    // the WRONG color) shows the letter of the color it actually needs.
+    // Fades in as you zoom; the badge vanishes the moment the pixel is correct.
     if (v.s >= 12) {
       ctx.globalAlpha = Math.min(1, (v.s - 12) / 6) * 0.92;
       const fsPx = Math.max(9, Math.round(v.s * 0.42));
@@ -878,11 +914,20 @@ class LoomEngine {
       const gx1 = Math.min(this.W - 1, Math.ceil((this.cw - v.ox) / v.s));
       const gy1 = Math.min(this.H - 1, Math.ceil((this.ch - v.oy) / v.s));
       const inks = this.ghost ? this.inkGhost : this.inkNoGhost;
+      ctx.lineJoin = "round";
       for (let y = gy0; y <= gy1; y++) {
         for (let x = gx0; x <= gx1; x++) {
           const i = y * this.W + x;
-          if (this.paint[i] !== -1) continue; // painted → guide is done, hide it
+          const painted = this.paint[i];
+          const wrong = painted !== -1 && painted !== this.targets[i];
+          if (painted !== -1 && !wrong) continue; // correctly painted → guide is done
           const c = this.targets[i];
+          if (wrong) {
+            // outlined number so it reads over whatever wrong color is there
+            ctx.lineWidth = fs * 0.32;
+            ctx.strokeStyle = "rgba(7,16,25,0.62)";
+            ctx.strokeText(colorLabel(c), x + 0.5, y + 0.54);
+          }
           ctx.fillStyle = inks[c];
           ctx.fillText(colorLabel(c), x + 0.5, y + 0.54);
         }
