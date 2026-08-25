@@ -53,8 +53,10 @@ const RUSH_AT = 20;
 class LoomEngine {
   W: number; H: number; total: number;
   palette: number[];
-  /** readable ink per palette color, for the on-canvas letter badges */
-  labelInk: string[] = [];
+  /** readable ink per palette color for guide badges, composited over the
+   *  dimmed background color — one set for ghost-on, one for ghost-off */
+  inkGhost: string[] = [];
+  inkNoGhost: string[] = [];
   targets: Uint8Array;
   paint: Int16Array;
   remaining: Int32Array;
@@ -126,7 +128,18 @@ class LoomEngine {
     this.score = resume?.score ?? 0;
     this.elapsedBase = resume?.elapsed ?? 0;
     this.targetsB64 = encodeBytes(this.targets);
-    this.labelInk = this.palette.map((p) => swatchInk(p));
+    // guide-badge inks: contrast is judged against the color as it actually
+    // appears on canvas — palette tinted over the backdrop at the ghost alpha
+    const inkOver = (p: number, a: number): string => {
+      const [r, g, b] = unpackRGB(p);
+      const lum =
+        0.299 * (r * a + 11 * (1 - a)) +
+        0.587 * (g * a + 26 * (1 - a)) +
+        0.114 * (b * a + 38 * (1 - a));
+      return lum > 150 ? "rgba(9,16,25,0.7)" : "rgba(244,251,253,0.92)";
+    };
+    this.inkGhost = this.palette.map((p) => inkOver(p, 0.55));
+    this.inkNoGhost = this.palette.map((p) => inkOver(p, 0.24));
 
     const n = this.palette.length;
     this.remaining = countTargets(this.targets, n);
@@ -851,9 +864,10 @@ class LoomEngine {
       ctx.stroke();
     }
 
-    // color letter/number badges on painted cells — fade in as you zoom
+    // guide badges: each UNPAINTED pixel shows the letter of the color it needs.
+    // Fades in as you zoom; the badge vanishes the moment the pixel is painted.
     if (v.s >= 12) {
-      ctx.globalAlpha = Math.min(1, (v.s - 12) / 6);
+      ctx.globalAlpha = Math.min(1, (v.s - 12) / 6) * 0.92;
       const fsPx = Math.max(9, Math.round(v.s * 0.42));
       const fs = fsPx / v.s;
       ctx.font = `700 ${fs}px "Silkscreen", ui-monospace, monospace`;
@@ -863,11 +877,13 @@ class LoomEngine {
       const gy0 = Math.max(0, Math.floor(-v.oy / v.s));
       const gx1 = Math.min(this.W - 1, Math.ceil((this.cw - v.ox) / v.s));
       const gy1 = Math.min(this.H - 1, Math.ceil((this.ch - v.oy) / v.s));
+      const inks = this.ghost ? this.inkGhost : this.inkNoGhost;
       for (let y = gy0; y <= gy1; y++) {
         for (let x = gx0; x <= gx1; x++) {
-          const c = this.paint[y * this.W + x];
-          if (c === -1) continue;
-          ctx.fillStyle = this.labelInk[c];
+          const i = y * this.W + x;
+          if (this.paint[i] !== -1) continue; // painted → guide is done, hide it
+          const c = this.targets[i];
+          ctx.fillStyle = inks[c];
           ctx.fillText(colorLabel(c), x + 0.5, y + 0.54);
         }
       }
